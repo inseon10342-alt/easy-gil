@@ -281,7 +281,7 @@ async function searchPlaces(q,near){
 /* ---------- 대중교통 경로 (ODsay) ---------- */
 const OD_ERR={'-98':['출발지와 도착지가 700m 이내','걸어서 이동하세요.'],'-99':['대중교통 경로 없음','출발지 또는 목적지를 바꿔 보세요.'],
   '3':['출발지 주변 정류장 없음','출발지를 바꿔 보세요.'],'4':['도착지 주변 정류장 없음','목적지를 다시 확인하세요.'],'5':['주변 정류장 없음','장소를 다시 확인하세요.'],
-  '6':['서비스 지역 아님',''],'500':['경로 서버 일시 오류','잠시 후 다시 검색하세요.']};
+  '6':['서비스 지역 아님',''],'500':['경로 서버 일시 오류','잠시 후 다시 검색하세요.'],'429':['오늘 경로 검색 무료 사용량 초과','ODsay 하루 무료 한도를 모두 썼습니다. 자정 이후 다시 검색하세요.']};
 async function odsay(from,to){
   const p=new URLSearchParams({SX:from.lng,SY:from.lat,EX:to.lng,EY:to.lat,OPT:'0',SearchPathType:'0',apiKey:CFG.ODSAY_API_KEY});
   const r=await net('https://api.odsay.com/v1/api/searchPubTransPathT?'+p,{},'경로 검색');
