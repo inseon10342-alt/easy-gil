@@ -275,7 +275,7 @@ async function odsay(from,to){
   const r=await net('https://api.odsay.com/v1/api/searchPubTransPathT?'+p,{},'경로 검색');
   let j; try{ j=await r.json(); }catch(e){ throw new UErr('경로 응답 오류','잠시 후 다시 검색하세요.'); }
   const er=j.error?(Array.isArray(j.error)?j.error[0]:j.error):null;
-  if(er){const c=String(er.code),raw=er.msg||er.message||'';const m=OD_ERR[c]||(/key|auth|uri|domain/i.test(raw)?['경로 서비스 인증 오류','API 키·등록 URI를 확인해야 합니다.']:['경로 검색 오류','잠시 후 다시 검색하세요.']);const e=new UErr(m[0],m[1]);e.code=c;throw e;}
+  if(er){const c=String(er.code),raw=er.msg||er.message||'';const m=OD_ERR[c]||(/key|auth|uri|domain/i.test(raw)?['경로 서비스 인증 오류','API 키·등록 URI를 확인해야 합니다.']:['경로 검색 오류','잠시 후 다시 검색하세요.\n(ODsay '+c+(raw?': '+raw:'')+')']);const e=new UErr(m[0],m[1]);e.code=c;throw e;}
   return j.result?.path||[];
 }
 const score=p=>{const i=p.info,tr=Math.max(0,(i.subwayTransitCount||0)+(i.busTransitCount||0)-1);return i.totalTime+tr*7+(i.totalWalk||0)/1000*6;};

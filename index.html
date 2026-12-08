@@ -421,7 +421,7 @@ async function odsayPath(from,to){
   const err=j.error?(Array.isArray(j.error)?j.error[0]:j.error):null;
   if(err){
     const code=String(err.code), raw=err.msg||err.message||'';
-    const m=ODSAY_ERR[code]||(/key|auth|인증|ApiKey|uri|domain/i.test(raw)?['경로 서비스 인증 오류입니다.','운영자에게 알려 주세요. (ODsay 키·등록 URI 확인)']:['경로 검색 중 오류가 났습니다.','잠시 후 다시 시도하세요.']);
+    const m=ODSAY_ERR[code]||(/key|auth|인증|ApiKey|uri|domain/i.test(raw)?['경로 서비스 인증 오류입니다.','운영자에게 알려 주세요. (ODsay 키·등록 URI 확인)']:['경로 검색 중 오류가 났습니다.','잠시 후 다시 시도하세요. (ODsay '+code+(raw?': '+raw:'')+')']);
     const e=new UserError(m[0],m[1]); e.code=code; throw e;
   }
   return j.result?.path||[];
