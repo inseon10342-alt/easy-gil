@@ -414,7 +414,25 @@ const ODSAY_ERR={'-98':['출발지와 목적지가 가깝습니다.','걸어서 
   '3':['출발지 근처에 역·정류장이 없습니다.','출발지를 바꿔 보세요.'],'4':['목적지 근처에 역·정류장이 없습니다.','목적지를 다시 확인하세요.'],
   '5':['출발지와 목적지 근처에 역·정류장이 없습니다.','장소를 다시 확인하세요.'],'6':['대중교통 안내가 되지 않는 지역입니다.','다른 목적지를 입력하세요.'],
   '500':['경로 서버에 일시적인 문제가 있습니다.','잠시 후 다시 시도하세요.'],'429':['오늘 경로 검색 무료 사용량을 모두 썼습니다.','자정 이후 다시 시도하세요. 계속되면 운영자에게 알려 주세요.']};
-async function odsayPath(from,to){
+
+/* ---------- 경로 저장(2일): 같은 출발지(약 100m)·목적지는 ODsay를 다시 부르지 않음 ---------- */
+const OD_TTL=2*24*3600*1000, OD_MAX=25, OD_KEY='odcache';
+const odKey=(f,t)=>[(+f.lat).toFixed(3),(+f.lng).toFixed(3),(+t.lat).toFixed(4),(+t.lng).toFixed(4)].join(',');
+function odGet(f,t){ const c=store.get(OD_KEY,{})||{}, e=c[odKey(f,t)]; return e&&Date.now()-e.t<OD_TTL&&Array.isArray(e.p)?e:null; }
+function odPut(f,t,p){
+  let c=store.get(OD_KEY,{})||{}; const now=Date.now();
+  Object.keys(c).forEach(k=>{ if(!c[k]||now-c[k].t>=OD_TTL) delete c[k]; });
+  c[odKey(f,t)]={t:now,p};
+  Object.keys(c).sort((a,b)=>c[b].t-c[a].t).slice(OD_MAX).forEach(k=>delete c[k]);
+  for(let i=0;i<3;i++){ try{ localStorage.setItem((typeof NS!=='undefined'?NS:'')+OD_KEY,JSON.stringify(c)); return; }
+    catch(e){ const ks=Object.keys(c).sort((a,b)=>c[a].t-c[b].t); ks.slice(0,Math.ceil(ks.length/2)).forEach(k=>delete c[k]); } }
+}
+const agoTxt=t=>{const m=Math.round((Date.now()-t)/60000); return m<1?'방금':m<60?m+'분 전':Math.round(m/60)+'시간 전';};
+async function odsayPath(from,to,force){
+  if(!force){ const c=odGet(from,to); if(c){ S.cacheAt=c.t; return c.p; } }
+  const fresh=await odsayFetch(from,to); S.cacheAt=0; if(fresh.length) odPut(from,to,fresh); return fresh;
+}
+async function odsayFetch(from,to){
   const p=new URLSearchParams({SX:from.lng,SY:from.lat,EX:to.lng,EY:to.lat,OPT:'0',SearchPathType:'0',apiKey:CFG.ODSAY_API_KEY});
   const r=await net('https://api.odsay.com/v1/api/searchPubTransPathT?'+p,{},'대중교통 경로');
   let j; try{ j=await r.json(); }catch(e){ throw new UserError('경로 정보를 읽지 못했습니다.','잠시 후 다시 시도하세요.'); }
@@ -573,6 +591,7 @@ function renderSummary(){
       ? `<div class="alt"><div class="why"><b>처음 추천: 지하철</b>약 ${fmtMin(a.totalTime)}</div><button class="btn btn-outline" id="btnAlt" type="button">지하철 경로로 돌아가기</button></div>`
       : `<div class="alt"><div class="why"><b>다른 방법 1개</b>${esc(S.reason)} 지하철+버스는 약 ${fmtMin(a.totalTime)}, 내린 뒤 걷기 약 ${lastWalkMin(S.alt)}분입니다.</div><button class="btn btn-outline" id="btnAlt" type="button">지하철+버스로 안내받기</button></div>`;
   }
+  if(S.cacheAt) h+=`<p class="credit">저장된 경로 (${agoTxt(S.cacheAt)} 검색)</p>`;
   h+=`<p class="credit">${{tmap:'경로 ODsay · 장소·도보 TMAP · 지도 NAVER',kakao:'경로 ODsay · 장소 카카오 · 지도 NAVER',naver:'경로 ODsay · 주소·지도 NAVER'}[SEARCH_MODE]}</p>`;
   $('#sumBody').innerHTML=h; $('#sumBody').scrollTop=0;
   const ba=$('#btnAlt'); if(ba) ba.onclick=()=>{ const t=S.route; S.route=S.alt; S.alt=t; S.altChosen=!S.altChosen; renderSummary(); };
@@ -874,7 +893,7 @@ async function onPos(p){
 /* =========================================================
    운영자 점검 (#check) – 실제 API로 연동 확인
    ========================================================= */
-async function runCheck(){
+async function runCheck(withOd){ withOd=withOd===true;
   const out=[]; const row=(name,ok,msg)=>out.push(`<li><b>${name}</b><span class="${ok?'okc':'ngc'}">${ok?'정상':'실패'}</span> ${esc(msg)}</li>`);
   $('#chkList').innerHTML='<li>점검 중…</li>';
   row('접속 주소',location.protocol==='https:'||location.hostname==='localhost',location.origin+(location.protocol==='https:'?'':' — HTTPS가 아니면 GPS가 작동하지 않습니다'));
@@ -888,7 +907,8 @@ async function runCheck(){
   try{ q1=useAddr()?'한강대로 405':'서울역'; q2=useAddr()?'세종대로 110':'서울시청'; const l=await searchPlaces(q1); a=l[0]; row(kakaoBroken?'대체 검색(네이버 주소)':SN,!!a,a?`‘${q1}’ → ${a.name}`:'결과 없음'); }catch(e){ row(SN,false,e.message+' '+e.next); }
   try{ const l=await searchPlaces(q2); b=l[0]; }catch(e){}
   if(a&&b){
-    try{ const ps=await odsayPath(a.pos,b.pos); const sel=chooseRoutes(ps); row('ODsay 대중교통 경로',!!sel,sel?`서울역→서울시청 ${sel.main.info.totalTime}분, 후보 ${ps.length}개 중 1개 선정`:'경로 없음'); }
+    if(!withOd) out.push('<li><b>ODsay 대중교통 경로</b>하루 30건 한도 때문에 자동 점검하지 않습니다. <button class="btn btn-ghost" id="btnOdCheck" type="button" style="margin-top:8px;min-height:48px">경로 점검 (1건 사용)</button></li>');
+    else try{ const ps=await odsayFetch(a.pos,b.pos); const sel=chooseRoutes(ps); row('ODsay 대중교통 경로',!!sel,sel?`서울역→서울시청 ${sel.main.info.totalTime}분, 후보 ${ps.length}개 중 1개 선정`:'경로 없음'); }
     catch(e){ row('ODsay 대중교통 경로',false,e.message+' '+e.next); }
     if(HAS_TMAP){ try{ const w=await tmapWalk(a.pos,b.pos,'서울시청'); row('TMAP 도보 경로',true,`${fmtM(w.totalDistance)}, 안내 ${w.steps.length}개`); }
       catch(e){ row('TMAP 도보 경로',false,e.message+' '+e.next); } }
@@ -897,8 +917,9 @@ async function runCheck(){
   try{ await loadNaver(); row('네이버 지도',true,'불러오기 성공 (인증 실패 시 화면 하단에 별도 안내)'); }catch(e){ row('네이버 지도',false,e.message); }
   try{ await getGps(); row('GPS',true,'현재 위치 확인됨'); }catch(e){ row('GPS',false,e.message); }
   $('#chkList').innerHTML=out.join('');
+  const bo=$('#btnOdCheck'); if(bo) bo.onclick=()=>runCheck(true);
 }
-$('#btnRecheck').onclick=runCheck;
+$('#btnRecheck').onclick=()=>runCheck(false);
 
 /* ---------- 화면 확대/축소 고정 (지도 안에서는 지도 확대 가능) ---------- */
 (function(){
